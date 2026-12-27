@@ -1,0 +1,4 @@
+Employees get 20 paid annual leaves per year.
+Remote work is allowed 2 days a week with manager approval.
+Office hours are from 9:00 AM to 6:00 PM, Monday to Friday.
+Sick leaves require a medical certificate if more than 2 days.
