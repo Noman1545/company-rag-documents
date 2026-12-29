@@ -1,4 +1,7 @@
+import argparse
 import time
+from pathlib import Path
+
 from dotenv import load_dotenv
 from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
 from langchain_community.vectorstores import Chroma
@@ -51,8 +54,28 @@ def generate_answer(prompt: str) -> str:
     ) from last_error
 
 
-def ask_question(query: str, k: int = 3) -> dict:
-    results = db.similarity_search(query, k=k)
+def ask_question(query: str, k: int = 5, source: str | None = None) -> dict:
+    search_filter = None
+    if source:
+        metadatas = db.get(include=["metadatas"]).get("metadatas") or []
+        source_name = Path(source).name.casefold()
+        matching_sources = list(
+            dict.fromkeys(
+                metadata["source"]
+                for metadata in metadatas
+                if metadata
+                and "source" in metadata
+                and Path(str(metadata["source"])).name.casefold() == source_name
+            )
+        )
+        if not matching_sources:
+            return {
+                "answer": "Yeh maloomat documents mein maujood nahi hai.",
+                "sources": [],
+            }
+        search_filter = {"source": {"$in": matching_sources}}
+
+    results = db.similarity_search(query, k=k, filter=search_filter)
     if not results:
         return {
             "answer": "Yeh maloomat documents mein maujood nahi hai.",
@@ -62,7 +85,9 @@ def ask_question(query: str, k: int = 3) -> dict:
     context = "\n\n".join(
         f"[Source {i}]: {doc.page_content}" for i, doc in enumerate(results, 1)
     )
-    sources = list({doc.metadata.get("source", "sample.txt") for doc in results})
+    sources = list(
+        dict.fromkeys(doc.metadata.get("source", "sample.txt") for doc in results)
+    )
 
     prompt = f"""
 Tum aik Company Docs Assistant ho.
@@ -88,8 +113,31 @@ ANSWER:
 
 
 if __name__ == "__main__":
-    for q in ["Leave policy kya hai?", "CEO ki salary kya hai?"]:
-        res = ask_question(q)
-        print(f"\nQ: {q}")
-        print("A:", res["answer"])
-        print("Sources:", res["sources"])
+    parser = argparse.ArgumentParser(description="Ask a question about company docs.")
+    parser.add_argument("query", nargs="*", help="Question to ask.")
+    parser.add_argument(
+        "--question",
+        help="Question to ask (alternative to positional input).",
+    )
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=5,
+        help="Number of chunks to retrieve.",
+    )
+    parser.add_argument(
+        "--source",
+        help="Limit retrieval to a source filename, such as a PDF name.",
+    )
+    args = parser.parse_args()
+
+    if bool(args.query) == bool(args.question):
+        parser.error("provide either a positional question or --question")
+    if args.k < 1:
+        parser.error("--k must be at least 1")
+
+    question = args.question or " ".join(args.query)
+    result = ask_question(question, k=args.k, source=args.source)
+    print(f"\nQ: {question}")
+    print("A:", result["answer"])
+    print("Sources:", result["sources"])

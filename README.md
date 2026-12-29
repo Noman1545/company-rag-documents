@@ -36,10 +36,10 @@ Before running the application, make sure `chroma_db/` contains the indexed
 document data. To create or refresh the index, run:
 
 ```powershell
-uv run python test_rag.py
+uv run python ingest.py
 ```
 
-`test_rag.py` reads `sample.txt`, splits it into chunks, creates Gemini
+`ingest.py` reads `sample.txt`, splits it into chunks, creates Gemini
 embeddings, and persists the ChromaDB collection in `chroma_db/`.
 
 ## Run the RAG script
@@ -73,7 +73,7 @@ Invoke-RestMethod `
 
 ## Project Files
 
-- `test_rag.py` - indexes `sample.txt` into ChromaDB
+- `ingest.py` - indexes `sample.txt` into ChromaDB
 - `ask.py` - retrieves context and generates answers
 - `main.py` - exposes the application through FastAPI
 - `sample.txt` - example company document
