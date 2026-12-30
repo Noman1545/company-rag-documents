@@ -1,7 +1,8 @@
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field, field_validator
@@ -62,15 +63,18 @@ def _content_text(content: Any) -> str:
     return str(content)
 
 
-def _generate_reply(messages: list[Any]) -> str:
-    model = ChatGoogleGenerativeAI(
+@lru_cache(maxsize=1)
+def _get_chat_model():
+    return ChatGoogleGenerativeAI(
         model="gemini-3.5-flash-lite",
         max_retries=2,
     ).bind_tools([search_docs])
 
+
+def _generate_reply(messages: list[Any]) -> str:
     tool_rounds = 0
     for _ in range(MAX_TOOL_ROUNDS + 1):
-        response = model.invoke(messages)
+        response = _get_chat_model().invoke(messages)
         tool_calls = response.tool_calls
         if not tool_calls:
             return _content_text(response.content)
@@ -111,12 +115,24 @@ def chat(payload: ChatRequest) -> ChatResponse:
             messages.append(AIMessage(content=entry["content"]))
 
     messages.append(HumanMessage(content=message))
-    save_message(payload.session_id, "user", message)
 
     tracking_token = start_source_tracking()
     try:
-        reply = _generate_reply(messages)
-        sources = get_retrieved_sources()
+        try:
+            reply = _generate_reply(messages)
+        except RuntimeError as error:
+            raise HTTPException(
+                status_code=502,
+                detail="The chat service could not complete the request.",
+            ) from error
+        except Exception as error:
+            raise HTTPException(
+                status_code=502,
+                detail="The chat service could not complete the request.",
+            ) from error
+
+        sources = list(dict.fromkeys(get_retrieved_sources()))
+        save_message(payload.session_id, "user", message)
         save_message(payload.session_id, "assistant", reply, sources)
         return ChatResponse(
             session_id=payload.session_id,
